@@ -78,8 +78,18 @@ static void bluetooth_a2dp_callback(esp_a2d_cb_event_t event, esp_a2d_cb_param_t
 
 // Bluetooth PCM Audio Callback
 static void bluetooth_audio_callback(const uint8_t *data, uint32_t len) {
+    static uint32_t callback_count = 0;
     if (len == 0) {
         return;
+    }
+
+    callback_count++;
+
+    if (callback_count % 500 == 0) {
+        ESP_LOGI(TAG, "PCM: callbacks: %lu, bytes: %lu, dropped: %lu",
+                (unsigned long)callback_count,
+                (unsigned long)len,
+                (unsigned long)dropped_audio_chunks);
     }
 
     if (audio_write(data, len) != ESP_OK) {

@@ -70,6 +70,18 @@ static void audio_task(void *pvParameters) {
 
                 esp_err_t ret = i2s_channel_write(tx_handle, audio_buffer, complete_bytes, &written_bytes, 1000);
 
+                static uint32_t write_count = 0;
+
+                if (ret == ESP_OK && written_bytes == complete_bytes) {
+                    write_count++;
+
+                    if (write_count % 1000 == 0) {
+                        ESP_LOGI(TAG, "I2S writes: %lu, bytes: %u",
+                                (unsigned long)write_count,
+                                (unsigned int)written_bytes);
+                    }
+                }
+
                 if (ret != ESP_OK || written_bytes != complete_bytes) {
                     ESP_LOGE(TAG, "I2S write failed");
                 }
@@ -129,9 +141,9 @@ esp_err_t audio_init(void) {
         .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO),
         .gpio_cfg = {
             .mclk = I2S_GPIO_UNUSED,
-            .bclk = GPIO_NUM_26,
-            .ws = GPIO_NUM_27,
-            .dout = GPIO_NUM_25,
+            .bclk = GPIO_NUM_27,
+            .ws = GPIO_NUM_25,
+            .dout = GPIO_NUM_26,
             .din = I2S_GPIO_UNUSED
         }
     };
