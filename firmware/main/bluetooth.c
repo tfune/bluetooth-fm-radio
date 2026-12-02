@@ -1,17 +1,15 @@
 #include "bluetooth.h"
+#include "audio.h"
 #include "esp_bt.h"
 #include "esp_bt_main.h"
 #include "esp_gap_bt_api.h"
 #include "esp_log.h"
 #include "esp_a2dp_api.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
-#include "freertos/ringbuf.h"
 
 static const char *TAG = "BLUETOOTH";
-static RingbufHandle_t audio_ringbuf = NULL;
 static uint32_t dropped_audio_chunks = 0;
 
+// Bluetooth GAP Callback
 static void bluetooth_gap_callback(esp_bt_gap_cb_event_t event, esp_bt_gap_cb_param_t *param) {
     switch (event) {
         case ESP_BT_GAP_AUTH_CMPL_EVT:
@@ -27,6 +25,7 @@ static void bluetooth_gap_callback(esp_bt_gap_cb_event_t event, esp_bt_gap_cb_pa
     }
 }
 
+// Bluetooth A2DP Callback
 static void bluetooth_a2dp_callback(esp_a2d_cb_event_t event, esp_a2d_cb_param_t *param) {
     switch (event) {
         case ESP_A2D_CONNECTION_STATE_EVT:
@@ -77,37 +76,23 @@ static void bluetooth_a2dp_callback(esp_a2d_cb_event_t event, esp_a2d_cb_param_t
     }
 }
 
+// Bluetooth PCM Audio Callback
 static void bluetooth_audio_callback(const uint8_t *data, uint32_t len) {
-    if (audio_ringbuf == NULL || len == 0) {
+    if (len != 0) {
         return;
     }
 
-    if (xRingbufferSend(audio_ringbuf, data, len, 0) != pdTRUE) {
+    if (audio_write(data, len) != ESP_OK) {
         dropped_audio_chunks++;
     }
 }
 
-static void audio_task(void *pvParameters) {
-    (void)pvParameters;
-
-    while(1) {
-        size_t len;
-
-        uint8_t *data = xRingbufferReceive(audio_ringbuf, &len, portMAX_DELAY);
-
-        if (data != NULL) {
-            // TODO: Send PCM data to I2S
-
-            vRingbufferReturnItem(audio_ringbuf, data);
-        }
-    }
-}
-
+// Initialize Bluetooth
 esp_err_t bluetooth_init(void) {
+    esp_err_t ret;
+
     // Initialize Bluetooth Controller
     esp_bt_controller_config_t bt_cfg = BT_CONTROLLER_INIT_CONFIG_DEFAULT();
-
-    esp_err_t ret;
 
     if ((ret = esp_bt_controller_init(&bt_cfg)) != ESP_OK) {
         return ret;
@@ -115,67 +100,73 @@ esp_err_t bluetooth_init(void) {
 
     // Enable Bluetooth Controller
     if ((ret = esp_bt_controller_enable(ESP_BT_MODE_CLASSIC_BT)) != ESP_OK) {
-        return ret;
+        goto cleanup_controller;
     }
 
     // Initialize Bluedroid
     if ((ret = esp_bluedroid_init()) != ESP_OK) {
-        return ret;
+        goto cleanup_controller_enabled;
     }
 
     // Enable Bluedroid
     if ((ret = esp_bluedroid_enable()) != ESP_OK) {
-        return ret;
+        goto cleanup_bluedroid;
     }
 
     // Register GAP Callback
     if ((ret = esp_bt_gap_register_callback(bluetooth_gap_callback)) != ESP_OK) {
-        return ret;
+        goto cleanup_bluedroid_enabled;
     }
 
     // Configure Bluetooth Pairing
     esp_bt_io_cap_t iocap = ESP_BT_IO_CAP_NONE;
 
     if ((ret = esp_bt_gap_set_security_param(ESP_BT_SP_IOCAP_MODE, &iocap, sizeof(iocap))) != ESP_OK) {
-        return ret;
+        goto cleanup_bluedroid_enabled;
     }
 
     // Set Device Name
     if ((ret = esp_bt_gap_set_device_name("Bluetooth FM Radio")) != ESP_OK) {
-        return ret;
+        goto cleanup_bluedroid_enabled;
     }
 
     // Register A2DP Callback
     if ((ret = esp_a2d_register_callback(bluetooth_a2dp_callback)) != ESP_OK) {
-        return ret;
-    }
-
-    // Create Audio Ring Buffer
-    if ((audio_ringbuf = xRingbufferCreate(16 * 1024, RINGBUF_TYPE_BYTEBUF)) == NULL) {
-        ESP_LOGE(TAG, "Ring buffer creation failed");
-        return ESP_ERR_NO_MEM;
-    }
-
-    if (xTaskCreate(audio_task, "Audio Task", 4096, NULL, 5, NULL) != pdPASS) {
-        ESP_LOGE(TAG, "Audio task creation failed");
-        return ESP_ERR_NO_MEM;
+        goto cleanup_bluedroid_enabled;
     }
 
     // Initialize A2DP Sink
     if ((ret = esp_a2d_sink_init()) != ESP_OK) {
-        return ret;
+        goto cleanup_bluedroid_enabled;
     }
 
     // Register Bluetooth Audio Callback
     if ((ret = esp_a2d_sink_register_data_callback(bluetooth_audio_callback)) != ESP_OK) {
-        return ret;
+        goto cleanup_a2dp;
     }
 
     // Make Device Discoverable
     if ((ret = esp_bt_gap_set_scan_mode(ESP_BT_CONNECTABLE, ESP_BT_GENERAL_DISCOVERABLE)) 
         != ESP_OK) {
-        return ret;
+        goto cleanup_a2dp;
     }
 
     return ESP_OK;
+
+cleanup_a2dp:
+    esp_a2d_sink_deinit();
+
+cleanup_bluedroid_enabled:
+    esp_bluedroid_disable();
+
+cleanup_bluedroid:
+    esp_bluedroid_deinit();
+
+cleanup_controller_enabled:
+    esp_bt_controller_disable();
+
+cleanup_controller:
+    esp_bt_controller_deinit();
+
+    return ret;
 }
