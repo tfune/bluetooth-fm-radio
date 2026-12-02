@@ -5,6 +5,10 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/ringbuf.h"
+#include <string.h>
+
+#define AUDIO_BUFFER_FRAMES 256
+#define AUDIO_FRAME_BYTES 4
 
 static const char *TAG = "AUDIO";
 
@@ -13,19 +17,72 @@ static RingbufHandle_t audio_ringbuf = NULL;
 static TaskHandle_t audio_task_handle = NULL;
 static bool i2s_enabled = false;
 
+// Convert Stereo Audio to Mono Audio
+static void stereo_to_mono(int16_t *samples, size_t frame_count) {
+    for (size_t i = 0; i < frame_count; i++) {
+        int16_t left = samples[2 * i];
+        int16_t right = samples[(2 * i) + 1];
+
+        int32_t sum = (int32_t)left + right;
+        int16_t mono = (int16_t)(sum / 2);
+
+        samples[2 * i] = mono;
+        samples[(2 * i) + 1] = mono;
+    }
+}
+
 // Audio Task
 static void audio_task(void *pvParameters) {
     (void)pvParameters;
 
+    int16_t audio_buffer[AUDIO_BUFFER_FRAMES * 2];
+    size_t buffered_bytes = 0;
+
     while(1) {
-        size_t len;
-        uint8_t *data = xRingbufferReceive(audio_ringbuf, &len, portMAX_DELAY);
+        size_t received_bytes = 0;
+        uint8_t *pcm_data = xRingbufferReceive(audio_ringbuf, &received_bytes, portMAX_DELAY);
 
-        if (data != NULL) {
-            // TODO: Send PCM data to I2S
-
-            vRingbufferReturnItem(audio_ringbuf, data);
+        if (pcm_data == NULL) {
+            continue;
         }
+            
+        size_t consumed_bytes = 0;
+
+        while (consumed_bytes < received_bytes) {
+            size_t available = sizeof(audio_buffer) - buffered_bytes;
+            size_t remaining = received_bytes - consumed_bytes;
+
+            size_t to_copy = (remaining < available) ? remaining : available;
+
+            memcpy((uint8_t *)audio_buffer + buffered_bytes, pcm_data + consumed_bytes, to_copy);
+
+            buffered_bytes += to_copy;
+            consumed_bytes += to_copy;
+
+            size_t complete_bytes = (buffered_bytes / AUDIO_FRAME_BYTES) * AUDIO_FRAME_BYTES;
+
+            if (complete_bytes > 0) {
+                size_t frame_count = complete_bytes / AUDIO_FRAME_BYTES;
+
+                stereo_to_mono(audio_buffer, frame_count);
+
+                size_t written_bytes = 0;
+
+                esp_err_t ret = i2s_channel_write(tx_handle, audio_buffer, complete_bytes, &written_bytes, 1000);
+
+                if (ret != ESP_OK || written_bytes != complete_bytes) {
+                    ESP_LOGE(TAG, "I2S write failed");
+                }
+
+                buffered_bytes -= complete_bytes;
+
+                if (buffered_bytes > 0) {
+                    memmove(audio_buffer, (uint8_t *)audio_buffer + complete_bytes, buffered_bytes);
+                }
+            }
+        }
+
+        vRingbufferReturnItem(audio_ringbuf, pcm_data);
     }
 }
 
