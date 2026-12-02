@@ -3,6 +3,7 @@
 #include "nvs_flash.h"
 
 #include "bluetooth.h"
+#include "audio.h"
 
 static const char *TAG = "BT_RADIO";
 
@@ -17,6 +18,16 @@ void app_main(void) {
 
     ESP_ERROR_CHECK(ret);
     ESP_LOGI(TAG, "NVS initialized successfully");
+
+    // Initialize Audio
+    ret = audio_init();
+
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Audio initialiation failed");
+        return;
+    }
+
+    ESP_LOGI(TAG, "Audio initialized successfully");
 
     // Initialize Bluetooth
     ret = bluetooth_init();

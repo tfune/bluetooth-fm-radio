@@ -78,7 +78,7 @@ static void bluetooth_a2dp_callback(esp_a2d_cb_event_t event, esp_a2d_cb_param_t
 
 // Bluetooth PCM Audio Callback
 static void bluetooth_audio_callback(const uint8_t *data, uint32_t len) {
-    if (len != 0) {
+    if (len == 0) {
         return;
     }
 
