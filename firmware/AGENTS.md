@@ -9,6 +9,16 @@ Complete a reliable, modern minimalist mono tabletop radio using the existing ES
 - Implement one subsystem at a time, build after each meaningful change, and provide a concise hardware test procedure. Do not claim hardware tests passed without owner confirmation.
 - Keep changes scoped; preserve unrelated edits. Do not commit, push, erase flash, or change hardware assumptions without authorization. Document any deviations from this file.
 
+## Prototype status after bench integration
+
+The original development sequence below records the revision 1.1 plan. Subsequent owner decisions supersede its proposed UI and startup defaults.
+
+- Press TUNE to change sources. Press VOL for Bluetooth play/pause. The FM volume button and Bluetooth tuning rotation have no action.
+- Start on FM at 93.3 MHz and 5/15. Bluetooth fallback starts at 1/15. Restore the last bonded phone for reconnection. Mode, frequency and volume persistence are deferred.
+- The OLED shows Bluetooth title and artist when available. FM displays frequency and volume without RDS polling.
+- The FM input now has an additional series attenuation resistor after C3. See [design notes](../docs/design.md) for the unconfirmed installed value.
+- Core controls and playback have been tested. See [verification status](../docs/requirements.md) for remaining measurements. The historical first task at the end of this file is complete.
+
 ## Environment and baseline
 
 - Target: original ESP32-WROOM-32 (Elegoo 30-pin development board), not ESP32-S3/C3. Classic Bluetooth A2DP sink is required.

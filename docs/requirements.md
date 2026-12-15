@@ -1,52 +1,30 @@
-# Engineering Requirements
+# Requirements and verification
 
-## Project Overview
+The breadboard is the current test platform. The table retains the original requirement IDs so the remaining measurements can be tracked through assembly. Design targets are separate from observed results.
 
-The goal of this project is to design and build a tabletop Bluetooth/FM radio using an ESP32 microcontroller, custom PCB, and 3D-printed enclosure.
+| ID | Current requirement or target | Evidence and remaining work |
+| --- | --- | --- |
+| ER-01 | Classic Bluetooth stereo input, mono playback, play/pause, automatic reconnection and 5 m indoor range | Playback, controls and reconnection confirmed. Measure range and repeat with the final enclosure. |
+| ER-02 | Manual US FM tuning from 87.9 to 107.9 MHz in 200 kHz steps, forced mono and 75 µs de-emphasis | Tuning and reception confirmed. The full grid contains 101 channels. Antenna position affects reception. |
+| ER-03 | One 4 Ω speaker and shared volume with mute. Original output target of 2 W | Both sources are audible and volume control works. Output power, clipping and loudness matching remain unmeasured. |
+| ER-04 | Switch sources within 2 seconds without restarting | Switching confirmed. Measure latency and check switching noise during playback. |
+| ER-05 | Display source, volume, Bluetooth status or FM frequency. Target response time of 100 ms | Display and encoder behavior confirmed. Measure response time during rapid input. |
+| ER-06 | Start at 93.3 MHz and 5/15. Retain the last paired audio source for reconnection | Reconnection confirmed. Verify the latest startup level from a cold boot. Storing the last mode, frequency and volume is deferred. |
+| ER-07 | External switched 5 V supply, interface ready within 5 seconds and 4 hours of continuous operation | Standalone playback confirmed. Measure cold-start time, supply stability and sustained operation. |
+| ER-08 | Permanent assembly and enclosure | Breadboard prototype. The original custom PCB and printed enclosure are outside the current firmware milestone. |
+| ER-09 | C firmware with concurrent audio and control handling | FreeRTOS tasks, a periodic timer and ESP-IDF drivers implement the system. The earlier proposal for direct register-level GPIO and timer control was superseded. |
 
-The radio will have a single speaker, physical controls, and a digital display. Firmware will be written in C using ESP-IDF and FreeRTOS.
+## Prototype observations
 
-## Engineering Requirements
+- The conditioned Bluetooth input measured 1.60 V peak-to-peak, from 0.90 to 2.50 V, with 3.10 V peak-to-peak at DAC LOUT for the test signal. These values describe one playback configuration.
+- The FM signal path was auditioned at low volume. An added series resistor reduced loudness. Peak FM switch-input voltage remains unverified.
+- Reception improved with the antenna vertical and the radio away from other devices. Both sources worked with negligible buzz on the later power setup.
+- Each encoder produced five positive steps, five negative steps and a final count of zero. A short press and a held press each produced one press and one release.
+- Intermittent I2C timeouts occurred during development. Their cause was not established. Check for recurrence during the endurance test.
 
-| ID | Requirement | Verification |
-|---|---|---|
-| ER-01 | The system shall receive and play Bluetooth audio from a paired smartphone at a distance of at least 5 m indoors, support automatic reconnection, and provide basic playback controls. | Pair a smartphone, test playback at 5 m, disconnect and reconnect, and verify playback controls. |
-| ER-02 | The system shall receive FM radio stations from 87.9 to 107.9 MHz and support manual tuning in 0.1 MHz increments. | Tune across the supported frequency range and verify the selected frequency. |
-| ER-03 | The system shall reproduce Bluetooth and FM audio through a single speaker with a target output power of at least 2 W into 4 Ω and adjustable volume. | Measure amplifier output under defined test conditions and verify volume adjustment. |
-| ER-04 | The system shall switch between Bluetooth and FM modes within 2 seconds without restarting the microcontroller. | Measure the time required to switch between modes. |
-| ER-05 | The system shall display the operating mode, FM frequency, Bluetooth connection status, and volume changes, with a target input response time of 100 ms or less. | Operate the controls and verify displayed information and response times. |
-| ER-06 | The system shall restore the last selected mode, FM frequency, and volume after a power cycle. | Change settings, power off the system, and verify settings after restarting. |
-| ER-07 | The system shall operate from an external 5 V USB supply, provide a physical power switch, initialize its user interface within 5 seconds, and operate continuously for at least 4 hours. | Verify power operation, measure startup time, and perform a 4-hour continuous operation test. |
-| ER-08 | The system shall integrate its main electronic components onto a custom two-layer PCB inside a 3D-printed enclosure. | Inspect the completed PCB and assembled enclosure. |
-| ER-09 | The firmware shall use FreeRTOS for concurrent operations and include register-level programming for GPIO, interrupts, and hardware timers. | Review the firmware architecture and verify the implemented peripheral functionality. |
+## Before permanent assembly
 
-## User Controls
-
-Two rotary encoders will be used for the main controls.
-
-| Control | Bluetooth Mode | FM Mode |
-|---|---|---|
-| Volume encoder rotation | Adjust volume | Adjust volume |
-| Volume encoder press | Play/pause | Mute/unmute |
-| Tuning encoder rotation | Previous/next track | Tune frequency |
-| Tuning encoder press | TBD | TBD |
-| Mode button | Switch to FM | Switch to Bluetooth |
-| Power switch | Turn system ON/OFF | Turn system ON/OFF |
-
-Volume will be shared between both operating modes.
-
-## Project Constraints
-
-- Budget: $50–$100
-- Development time: 6–8 weeks
-- Mono audio output
-- External 5 V USB power
-- Custom two-layer PCB
-- 3D-printed enclosure
-- Firmware written in C
-
-## Notes
-
-These are the initial engineering requirements and may be adjusted during component selection and prototyping.
-
-Audio power, timing, and communication targets will need to be verified under defined test conditions.
+1. Follow the [functional test](../firmware/README.md#functional-test) with one supply connected. Repeat after cold starts and after a firmware update.
+2. Check the 5 V and 3.3 V rails during playback and startup. Record supply, cable, antenna position, test duration, temperatures and any resets.
+3. Verify the conditioned inputs against the actual switch supply before increasing gain. The design target is 0.1–3.2 V on a 3.3 V supply. Recheck with the switch connected. Keep grounded probes off the bridge-tied speaker outputs.
+4. Record distortion, noise, switching transients, Bluetooth dropouts and I2C errors over the 4-hour run. Repeat the audio and reception checks after installation.

@@ -1,6 +1,7 @@
+#include <stdatomic.h>
 #include "audio.h"
 #include "driver/i2s_std.h"
-#include "driver/gpio.h"
+#include "radio_pins.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -17,14 +18,21 @@ static RingbufHandle_t audio_ringbuf = NULL;
 static TaskHandle_t audio_task_handle = NULL;
 static bool i2s_enabled = false;
 
+static atomic_uint bt_level = 0;
+
+void audio_set_volume(unsigned level) {
+    atomic_store(&bt_level, level > RADIO_VOLUME_MAX ? RADIO_VOLUME_MAX : level);
+}
+
 // Convert Stereo Audio to Mono Audio
 static void stereo_to_mono(int16_t *samples, size_t frame_count) {
+    const int32_t level = (int32_t)atomic_load(&bt_level);
     for (size_t i = 0; i < frame_count; i++) {
         int16_t left = samples[2 * i];
         int16_t right = samples[(2 * i) + 1];
 
         int32_t sum = (int32_t)left + right;
-        int16_t mono = (int16_t)(sum / 2);
+        int16_t mono = (int16_t)((sum * level) / (2 * RADIO_VOLUME_MAX));
 
         samples[2 * i] = mono;
         samples[(2 * i) + 1] = mono;
@@ -38,14 +46,14 @@ static void audio_task(void *pvParameters) {
     int16_t audio_buffer[AUDIO_BUFFER_FRAMES * 2];
     size_t buffered_bytes = 0;
 
-    while(1) {
+    while (1) {
         size_t received_bytes = 0;
         uint8_t *pcm_data = xRingbufferReceive(audio_ringbuf, &received_bytes, portMAX_DELAY);
 
         if (pcm_data == NULL) {
             continue;
         }
-            
+
         size_t consumed_bytes = 0;
 
         while (consumed_bytes < received_bytes) {
@@ -141,9 +149,9 @@ esp_err_t audio_init(void) {
         .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO),
         .gpio_cfg = {
             .mclk = I2S_GPIO_UNUSED,
-            .bclk = GPIO_NUM_27,
-            .ws = GPIO_NUM_25,
-            .dout = GPIO_NUM_26,
+            .bclk = RADIO_I2S_BCK,
+            .ws = RADIO_I2S_WS,
+            .dout = RADIO_I2S_DOUT,
             .din = I2S_GPIO_UNUSED
         }
     };

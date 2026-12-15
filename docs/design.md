@@ -1,113 +1,64 @@
-# System Design
+# System design and wiring
 
-## Overview
+The prototype uses the original ESP32-WROOM-32 development board. The ESP32 generates Bluetooth audio digitally and controls the FM tuner over I2C. The FM audio signal stays analog from the tuner to the speaker amplifier.
 
-The Bluetooth/FM radio is a mono tabletop audio system controlled by an ESP32-WROOM-32
-microcontroller. The ESP32 handles Bluetooth audio reception, FM radio configuration, user
-input, display updates, and audio source selection.
+## Signal paths
 
-Bluetooth and FM audio use separate signal paths before being routed through a shared analog 
-switch, mono amplifier, and speaker.
+```mermaid
+flowchart LR
+    Phone[Phone] <-->|A2DP and AVRCP| MCU[ESP32-WROOM-32]
+    Knobs[Two KY-040 encoders] -->|GPIO| MCU
+    MCU -->|I2C| Screen[SSD1309 OLED]
+    MCU -->|I2S| DAC[PCM5102A]
+    MCU -->|I2C| FM[RDA5807M]
+    Antenna[Telescopic antenna] --> FM
+    DAC -->|Left output| BTInput[Coupling and attenuation]
+    FM -->|Left output| FMInput[Coupling and attenuation]
+    BTInput -->|NC1| Switch[TS5A23157]
+    FMInput -->|NO1| Switch
+    MCU -->|GPIO14| Switch
+    Switch -->|COM1 through C5| Amp[PAM8302]
+    Amp --> Speaker[4 ohm mono speaker]
+```
 
-## System Block Diagram
-![Bluetooth/FM Radio System Block Diagram](../images/block-diagram.png)
+## Pin map
 
-This block diagram illustrates the major hardware subsystems and their functional connections.
-The ESP32 coordinates Bluetooth audio reception, FM tuning, user input, display updates, and
-audio source selection. Both audio sources share a mono amplifier and speaker. 
+The [firmware pin definitions](../firmware/main/radio_pins.h) follow schematic revision 1.1.
 
-## Main Subsystems
+| ESP32 GPIO | Signal | Connection |
+| --- | --- | --- |
+| 23 | BCK | PCM5102A bit clock |
+| 18 | WS | PCM5102A LRCK |
+| 19 | DOUT | PCM5102A DIN |
+| 21 | SDA | RDA5807M and SSD1309 |
+| 22 | SCL | RDA5807M and SSD1309 |
+| 14 | AUDIO_SEL | TS5A23157 IN1, 10 kΩ pull-down |
+| 33 / 25 / 26 | VOL | CLK / DT / SW |
+| 34 / 35 / 32 | TUNE | CLK / DT / SW |
+| 27 | Unused | Leave disconnected |
 
-- **Microcontroller:** ESP32-WROOM-32 development board responsible for Bluetooth 
-communication, audio processing, user interface, and peripheral control.
-- **Bluetooth audio:** Receives audio from a paired smartphone using Bluetooth Classic A2DP 
-and converts stereo audio to mono.
-- **FM receiver:** RDA5807M module receives FM broadcasts through a telescopic antenna and 
-provides a mono analog audio signal.
-- **Audio circuitry:** PCM5102A DAC converts Bluetooth audio to analog, TS5A23157 selects the 
-active audio source, and PAM8302 amplifies the selected signal.
-- **User interface:** Two KY-040 rotary encoders provide volume, tuning, and button controls. 
-A 1.3-inch SH1106 OLED displays operating information.
-- **Power:** External 5 V USB-C input with a physical power switch. The ESP32 development 
-board's onboard regulator is intended to supply the 3.3 V peripherals.
-- **Enclosure:** Custom 3D-printed retro-style enclosure housing the electronics, speaker, 
-display, rotary encoders, and antenna.
+Both KY-040 modules use 3.3 V and active-low buttons. GPIO34 and GPIO35 are input-only and have no internal pull-ups. The firmware uses the existing external pull-ups.
 
-## Audio Architecture
+The shared I2C bus runs at 100 kHz. The tuner acknowledged 7-bit addresses `0x10` and `0x11`. The driver uses indexed access at `0x11`. The 2.42-inch SSD1309 display acknowledged `0x3C`. The firmware probes `0x3D` at startup but drives only `0x3C`.
 
-The system uses analog audio switching to route Bluetooth and FM audio through a shared mono 
-amplifier and speaker.
+## Audio conditioning
 
-**Bluetooth Audio Path**
+A 10 kΩ / 10 kΩ divider across 3.3 V and ground establishes AUDIO_BIAS. C1 (100 µF) filters the midpoint. The measured idle bias was 1.64 V.
 
-1. The ESP32 receives stereo audio from a paired smartphone using Bluetooth Classic A2DP.
-2. The firmware downmixes the stereo audio into a mono digital signal.
-3. The PCM5102A DAC converts the digital audio into an analog signal.
-4. The analog signal passes through the TS5A23157 audio switch.
+| Path | Series components | Bias connection |
+| --- | --- | --- |
+| Bluetooth | DAC LOUT → C2 (1 µF) → R3 (10 kΩ) → NC1 | R4 (10 kΩ) from NC1 to AUDIO_BIAS |
+| FM | Tuner LOUT → C3 (1 µF) → added attenuation resistor → NO1 | R5 (10 kΩ) from NO1 to AUDIO_BIAS |
+| Shared | COM1 → C5 (1 µF, nonpolarized) → amplifier A+ | Amplifier A− to ground |
 
-**FM Audio Path**
+The prototype gained a series resistor after revision 1.1 to reduce FM loudness. The proposed value was 50 kΩ. Confirm the installed value before releasing a parts list. Keep C5 in place to isolate the amplifier input from the switch bias.
 
-1. The telescopic antenna receives FM radio signals.
-2. The RDA5807M receiver tunes to the selected frequency and operates in forced mono mode.
-3. The receiver provides a mono analog audio signal to the TS5A23157 audio switch.
+GPIO14 LOW selects Bluetooth and HIGH selects FM. IN2 is grounded and the second switch channel is unused. The firmware starts LOW with Bluetooth muted, tunes FM, changes the switch and then restores the requested level.
 
-**Shared Audio Output**
+## Power and speaker
 
-The ESP32 controls the TS5A23157 to select either Bluetooth or FM audio. The selected signal 
-is sent to the PAM8302 mono amplifier, which drives a single 2-inch, 4 Ω, 3 W speaker.
-
-Volume is controlled digitally for Bluetooth audio and through the RDA5807M's internal volume 
-control for FM reception.
-
-## User Interface
-
-The system uses two rotary encoders with integrated pushbuttons and an SH1106 OLED display.
-
-| Control | Rotation | Pushbutton |
-|---|---|---|
-| Left rotary encoder | Volume adjustment | Play/pause |
-| Right rotary encoder | FM frequency tuning | Bluetooth/FM mode selection |
-
-The OLED displays information such as the active operating mode, FM frequency, Bluetooth 
-connection status, and volume level.
-
-## Power Architecture
-
-The radio receives external 5 V DC power through a USB-C breakout board. A rear-mounted 
-rocker switch controls system power.
-
-The 5 V supply powers the ESP32 development board and PAM8302 amplifier. The ESP32 
-development board's onboard regulator is intended to provide regulated 3.3 V power to the 
-remaining peripherals.
-
-Individual power connections are omitted from the system block diagram for clarity. Power 
-distribution, decoupling, and regulator capacity will be verified during schematic 
-development and hardware testing.
-
-## Firmware Architecture
-
-Firmware will be developed in C using ESP-IDF and FreeRTOS.
-
-Separate software modules will handle:
-
-- Bluetooth A2DP reception and mono audio processing
-- FM receiver configuration and frequency tuning
-- Audio source selection and volume control
-- Rotary encoder input and button handling
-- OLED display updates
-- Persistent settings storage
-
-The firmware will support switching between Bluetooth and FM modes, updating the display, and 
-responding to user controls.
-
-## PCB and Enclosure Design
-
-The system will use a custom two-layer carrier PCB to integrate the ESP32 development board 
-and selected peripheral modules.
-
-The PCB will provide connections for the audio circuitry, display, rotary encoders, antenna, 
-speaker, and power input.
-
-A custom 3D-printed enclosure will feature a dark retro appearance, front-mounted speaker 
-grille, OLED display, and two rotary knobs. The USB-C power input, rocker switch, and 
-telescopic antenna will be mounted on the rear.
+- USB-C 5 V passes through the rocker switch to ESP32 VIN and the PAM8302 supply. C4 (470 µF) is across the 5 V rail. The board regulator supplies the 3.3 V rail.
+- Use one power source at a time. Disconnect external VIN before using programming USB.
+- The amplifier is always enabled. Leave SD disconnected. Its internal pull-up is on the amplifier supply.
+- Connect the 4 Ω, 3 W speaker across SPK+ and SPK−. Neither terminal is ground. Never attach a grounded oscilloscope clip to either speaker terminal.
+- Confirm supply stability, temperature and audio levels under load before permanent assembly. Repeat reception tests with the final antenna position.

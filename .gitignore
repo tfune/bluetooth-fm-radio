@@ -1,12 +1,18 @@
-# VS Code local settings
-.vscode/settings.json
+# ESP-IDF output and local configuration backups
+/firmware/build/
+/firmware/build-*/
+/firmware/sdkconfig.old
+/firmware/managed_components/
+/firmware/compile_commands.json
 
-# ESP-IDF build output
-build/
+# Editor and operating system state
+.vscode/
+.cache/
+.DS_Store
+Thumbs.db
 
-# Python
+# Test and tool output
 __pycache__/
+.pytest_cache/
 *.pyc
-
-# Temporary files
 *.log

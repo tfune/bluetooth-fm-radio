@@ -1,66 +1,41 @@
-# Custom Bluetooth & FM Radio
+# Bluetooth/FM tabletop radio
 
-This project is a custom tabletop radio that
-combines Bluetooth audio streaming and FM radio
-reception. The goal is to design and build the
-radio from scratch, including the electronics,
-firmware, PCB, and enclosure.
+A mono tabletop radio built around the original ESP32-WROOM-32. It plays FM without a phone, reconnects to a paired Bluetooth source in the background, and uses two rotary encoders for everyday controls.
 
-I also want to use this project to gain more
-experience with embedded systems development,
-particularly FreeRTOS, register-level programming,
-PCB design, and audio electronics.
+![Rendered OLED screens showing FM at 93.3 MHz and the alternating Bluetooth song and artist captions](images/oled-screens.png)
 
-## Planned Features
+*128 × 64 OLED frames rendered by the firmware with sample track data.*
 
-- Bluetooth audio streaming from a smartphone
-- FM radio with manual frequency tuning
-- Single speaker with adjustable volume
-- Rotary encoders for volume, tuning, and playback
-controls
-- Digital display for frequency, operating mode,
-and Bluetooth status
-- Physical power switch
-- Saved settings after power cycling
-- USB-C power input
+## Using the radio
 
-## Hardware
+The radio starts on **93.3 MHz at volume 5/15**. Pair a phone with **Bluetooth FM Radio** and press the tuning knob to listen to it. A Bluetooth connection alone leaves FM playing.
 
-Components have not been selected yet. The current plan is
-to use an ESP32-based microcontroller, a dedicated FM
-receiver, and a mono audio amplifier.
+| Control | FM | Bluetooth |
+| --- | --- | --- |
+| Turn volume knob | Adjust volume, 0–15 | Adjust volume, 0–15 |
+| Press volume knob | No action | Play or pause |
+| Turn tuning knob | Tune in 200 kHz steps | No action |
+| Press tuning knob | Switch to Bluetooth | Switch to FM |
 
-The electronics will be integrated onto a custom two-layer
-PCB.
+Volume zero mutes both sources. The volume setting follows source changes, but the two inputs can differ in loudness. The radio remembers the tuned station until restart.
 
-## Firmware
+## Build
 
-Firmware will be developed in C using ESP-IDF and
-FreeRTOS.
+Use an ESP-IDF **v6.1.1** terminal with the original **ESP32** target. The project needs Classic Bluetooth A2DP. The checked-in [configuration](firmware/sdkconfig) enables the required Bluetooth features.
 
-I plan to use register-level programming for GPIO,
-interrupts, and hardware timers while using ESP-IDF drivers
-for more complex peripherals such as Bluetooth and I2S
-audio.
+```sh
+cd firmware
+idf.py build
+```
 
-## Enclosure
+**Disconnect external VIN power before connecting programming USB.** See the [firmware guide](firmware/README.md) for flashing, pairing and a short functional test.
 
-The radio will have a compact, modern design with a dark
-enclosure, speaker grille, digital display, and two
-physical knobs.
+## Hardware and status
 
-The enclosure will be designed in CAD and 3D-printed.
+The assembled breadboard uses a PCM5102A DAC, RDA5807M FM tuner, TS5A23157 analog switch, PAM8302 amplifier, one 4 Ω speaker and an SSD1309 display. The ESP32 mixes stereo Bluetooth samples to mono. FM audio takes a separate analog path.
 
-## Project Constraints
+Both sources, controls, display and automatic reconnection have worked on the prototype. Output power, peak FM input voltage and long-duration operation still need bench verification. Bluetooth output runs at a fixed 44.1 kHz.
 
-- Budget: $50–$100
-- Timeline: 6–8 weeks
-- Audio: Mono
-- Power: External 5 V USB
-- PCB: Custom two-layer design
-
-## Project Status
-
-Currently in the planning and requirements phase. The next
-steps are to develop the system architecture and select
-components.
+- [System design and wiring](docs/design.md) covers the signal paths, GPIO assignments and power connections.
+- [Requirements and verification](docs/requirements.md) distinguishes observed behavior from unmeasured targets.
+- [Firmware guide](firmware/README.md) covers operation, source files and known limitations.
