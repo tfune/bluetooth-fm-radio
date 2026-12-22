@@ -9,22 +9,48 @@ static i2c_master_dev_handle_t tuner;
 enum {
     CTRL = 2, CHANNEL = 3, AUDIO = 4, GAIN = 5, STATUS = 10,
     OUTPUT = 1 << 15, UNMUTE = 1 << 14, MONO = 1 << 13,
-    RESET = 2, ENABLE = 1, SOFT_MUTE = 1 << 9, DE_50US = 1 << 11, TUNE = 1 << 4,
+    SEEK = 1 << 8, RESET = 2, ENABLE = 1, SOFT_MUTE = 1 << 9, DE_50US = 1 << 11, TUNE = 1 << 4,
     STC = 1 << 14, CHANNEL_MASK = 0x3ff, VOLUME_MASK = 15,
     TIMEOUT_MS = 50
 };
 
 static esp_err_t read_reg(uint8_t reg, uint16_t *value) {
     uint8_t bytes[2];
-    ESP_RETURN_ON_ERROR(i2c_master_transmit_receive(tuner, &reg, 1, bytes, 2, TIMEOUT_MS),
-                        TAG, "Read 0x%02x", reg);
-    *value = ((uint16_t)bytes[0] << 8) | bytes[1];
-    return ESP_OK;
+    for (int attempt = 1; ; ++attempt) {
+        esp_err_t err = i2c_master_transmit_receive(tuner, &reg, 1, bytes, 2, TIMEOUT_MS);
+        if (err == ESP_OK) {
+            *value = ((uint16_t)bytes[0] << 8) | bytes[1];
+            if (attempt > 1) ESP_LOGI(TAG, "Read 0x%02x recovered on attempt %d", reg, attempt);
+            return ESP_OK;
+        }
+        if (attempt >= 3 || (err != ESP_ERR_INVALID_RESPONSE && err != ESP_ERR_TIMEOUT)) {
+            ESP_LOGE(TAG, "Read 0x%02x failed on attempt %d: %s", reg, attempt, esp_err_to_name(err));
+            return err;
+        }
+        ESP_LOGW(TAG, "Read 0x%02x: %s, retrying", reg, esp_err_to_name(err));
+        vTaskDelay(pdMS_TO_TICKS(10 * attempt));
+    }
 }
 
 static esp_err_t write_reg(uint8_t reg, uint16_t value) {
     const uint8_t bytes[] = {reg, value >> 8, value & 0xff};
-    return i2c_master_transmit(tuner, bytes, sizeof(bytes), TIMEOUT_MS);
+    // Only replay configuration writes. Reset, seek and tune are commands.
+    const bool retryable = reg == GAIN || reg == AUDIO ||
+                           (reg == CTRL && !(value & (RESET | SEEK)));
+    for (int attempt = 1; ; ++attempt) {
+        esp_err_t err = i2c_master_transmit(tuner, bytes, sizeof(bytes), TIMEOUT_MS);
+        if (err == ESP_OK) {
+            if (attempt > 1) ESP_LOGI(TAG, "Write 0x%02x recovered on attempt %d", reg, attempt);
+            return ESP_OK;
+        }
+        if (!retryable || attempt >= 3 ||
+            (err != ESP_ERR_INVALID_RESPONSE && err != ESP_ERR_TIMEOUT)) {
+            ESP_LOGE(TAG, "Write 0x%02x failed on attempt %d: %s", reg, attempt, esp_err_to_name(err));
+            return err;
+        }
+        ESP_LOGW(TAG, "Write 0x%02x: %s, retrying", reg, esp_err_to_name(err));
+        vTaskDelay(pdMS_TO_TICKS(10 * attempt));
+    }
 }
 
 static esp_err_t update_reg(uint8_t reg, uint16_t mask, uint16_t bits) {
